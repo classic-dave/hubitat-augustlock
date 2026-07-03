@@ -1,46 +1,46 @@
 {
   "packageName": "August Home",
-  "author": "Taylor Brown(@thecloudtaylor)",
-  "version": "0.2.0",
+  "author": "classic-dave (fork of Taylor Brown / @thecloudtaylor)",
+  "version": "0.2.1",
   "minimumHEVersion": "2.2.4",
-  "dateReleased": "2020-12-28",
+  "dateReleased": "2026-07-02",
   "drivers": [
     {
-      "id": "e2490bbd-ed44-4141-a270-f3c6e6b9771c",
+      "id": "72b9ef18-75ec-4c20-bc9c-253bcd6b9349",
       "name": "August Lock with DoorSense",
       "namespace": "thecloudtaylor",
-      "location": "https://raw.githubusercontent.com/thecloudtaylor/hubitat-augustlock/v0.2.0/drivers/august_lock_doorsense.groovy",
+      "location": "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/drivers/august_lock_doorsense.groovy",
       "required": false,
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "id": "86e5b69e-8809-47a9-b106-0ef0116bf3c7",
+      "id": "2a13a1ec-20d9-402d-9b31-00d4d07ade0a",
       "name": "August Lock",
       "namespace": "thecloudtaylor",
-      "location": "https://raw.githubusercontent.com/thecloudtaylor/hubitat-augustlock/v0.2.0/drivers/august_lock.groovy",
+      "location": "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/drivers/august_lock.groovy",
       "required": false,
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "id": "030c8220-ec97-475b-9fc8-db157b6bccd0",
+      "id": "2b8840ff-fc8c-4640-b503-7d01616ac683",
       "name": "August Keypad",
       "namespace": "thecloudtaylor",
-      "location": "https://raw.githubusercontent.com/thecloudtaylor/hubitat-augustlock/v0.2.0/drivers/august_keypad.groovy",
+      "location": "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/drivers/august_keypad.groovy",
       "required": false,
-      "version": "0.2.0"
+      "version": "0.2.1"
     }
   ],
   "apps": [
     {
-      "id": "3b8f568d-b664-4d6f-94cd-ec319319ed1b",
+      "id": "471370f2-d0b0-43d5-bdd0-d07c3cb2d713",
       "name": "August Home",
-      "namespace": "thecloudtaylor",
-      "location": "https://raw.githubusercontent.com/thecloudtaylor/hubitat-augustlock/v0.2.0/augusthomeapp.groovy",
+      "namespace": "classic-dave",
+      "location": "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/augusthomeapp.groovy",
       "required": true,
       "oauth": false,
       "primary": false,
-      "version": "0.2.0"
+      "version": "0.2.1"
     }
   ],
-  "releaseNotes": "Fixes and Features... Features: battery level, basic keypad functionality (get codes works but not delete/add)."
+  "releaseNotes": "Fork of thecloudtaylor/hubitat-augustlock. Fixes the login/verification call (value was sent as a single-element array and rejected by the August API as 'body.value must be one of [string]'); now sends a bare string. Minor cleanup. Driver logic unchanged from upstream 0.2.0."
 }

@@ -1,7 +1,9 @@
 /*
 Hubitat App For August Home
 
-Copyright 2020 - Taylor Brown
+Original work Copyright 2020 - Taylor Brown (@thecloudtaylor)
+Fork maintained by classic-dave (https://github.com/classic-dave)
+Original repository: https://github.com/thecloudtaylor/hubitat-augustlock
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -9,9 +11,22 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-
-11-25-2020 :  Initial
-11-28-2020 :  0.0.1 Alpha 
+Changelog:
+  11-25-2020 : Initial (thecloudtaylor)
+  11-28-2020 : 0.0.1 Alpha (thecloudtaylor)
+  2026-07-02 : 0.2.1 Fork (classic-dave, based on upstream 0.2.0)
+    - Fix: sendVerificationCodeRequest was wrapping the verification value in a
+      single-element array ({"value":["..."]}), which the August API rejected with
+      'body.value must be one of [string]'. Now sends the bare string via the same
+      map/httpPostJson pattern used everywhere else.
+    - Fix: grandChildDeviceHandler switch used the label 'defaultValue:' instead of
+      the 'default:' case, so the fallback branch never executed.
+    - Fix: setCode logged a "deleteCode" error message (copy/paste); corrected.
+    - Cleanup: removed dead 'reHeaders' assignment in sessionRequest, removed repeated
+      stale example-response comments, corrected typos.
+    - username/password inputs commit immediately (submitOnChange) so the Login button
+      always sees the entered values.
+    - Added importUrl for in-hub updates from this fork.
 
 Considerable inspiration and examples thanks to: https://github.com/snjoetw/py-august
 */
@@ -31,20 +46,19 @@ import groovy.transform.Field
 
 definition(
         name: "August Home",
-        namespace: "thecloudtaylor",
-        author: "Taylor Brown (@thecloudtaylor)",
+        namespace: "classic-dave",
+        author: "classic-dave (fork of Taylor Brown / @thecloudtaylor)",
         description: "August Home App and Driver",
         category: "DoorLock",
+        importUrl: "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/augusthomeapp.groovy",
         iconUrl: "",
         iconX2Url: "")
 
-preferences 
+preferences
 {
     page(name: "mainPage")
     page(name: "loginPage", title: "Login Options", install: true)
     page(name: "debugPage", title: "Debug Options", install: true)
-
-
 }
 
 mappings {
@@ -59,15 +73,15 @@ def mainPage() {
     dynamicPage(name: "mainPage", title: "Setup connection to August Home and Discover devices", install: true, uninstall: true) {
 
         getLoginLink()
-        
+
         getDiscoverButton()
-        
+
         section {
             input name: "debugOutput", type: "bool", title: "Enable Debug Logging?", defaultValue: false, submitOnChange: true
         }
-        
+
         listDiscoveredDevices()
-        
+
         getDebugLink()
     }
 }
@@ -75,13 +89,12 @@ def mainPage() {
 def loginPage()
 {
     dynamicPage(name:"loginPage", title: "Login Options", install: false, uninstall: false) {
-    section {
-        paragraph "August Login Options"
+        section {
+            paragraph "August Login Options"
+        }
+        getLoginOptions()
+        getTwoFA()
     }
-    getLoginOptions()
-    getTwoFA()
-    }
-
 }
 
 def debugPage() {
@@ -101,32 +114,25 @@ def debugPage() {
         section {
             input 'initialize', 'button', title: 'initialize', submitOnChange: true
         }
-        section {
-            input 'test', 'button', title: 'test', submitOnChange: true
-        }
     }
 }
 
-def getLoginOptions() 
+def getLoginOptions()
 {
- section 
+    section
     {
         input name: "loginMethod", type: "enum", title: "Authentication Method", options: ["email", "phone"], required: true, defaultValue: "phone", submitOnChange: true
-        input name: "username", type: "text", title: "Username(email or phone i.e +1(123)456-7890", description: "August Username", required: true
-        input name: "password", type: "password", title: "Password", description: "August Password", required: true   
+        input name: "username", type: "text", title: "Username (email, or phone as +[countrycode][number], e.g. +19195551234)", description: "August Username", required: true, submitOnChange: true
+        input name: "password", type: "password", title: "Password", description: "August Password", required: true, submitOnChange: true
         input 'login', 'button', title: 'Login', submitOnChange: true
     }
 }
 
-def getTwoFA() 
+def getTwoFA()
 {
- section 
+    section
     {
-        if (state.twoFAneeded == false)
-        {
-
-        }
-        else
+        if (state.twoFAneeded != false)
         {
             input name: "twoFAcode", type: "text", title: "Two factor auth code", description: "AuthCode", required: true
             input 'verify', 'button', title: 'Verify', submitOnChange: true
@@ -161,16 +167,15 @@ def installed()
 {
     LogInfo("Installing August Home.");
     state.twoFAneeded = false;
-    
 }
 
-def initialize() 
+def initialize()
 {
     LogInfo("Initializing August Home.");
     unschedule()
     refreshToken()
     refreshLocks()
-        
+
     if (refreshIntervals != "0" && refreshIntervals != null)
     {
         def cronString = ('0 */' + refreshIntervals + ' * ? * *')
@@ -183,17 +188,13 @@ def initialize()
     }
 }
 
-def updated() 
+def updated()
 {
     LogDebug("Updated with config: ${settings}");
-    if (refreshIntervals == null)
-    {
-        refreshIntervals = 10;
-    }
     initialize();
 }
 
-def uninstalled() 
+def uninstalled()
 {
     LogInfo("Uninstalling August Home.");
     unschedule()
@@ -203,14 +204,9 @@ def uninstalled()
     }
 }
 
-def sessionRequest(loginMethod, userName, password) 
+def sessionRequest(loginMethod, userName, password)
 {
     LogDebug("sessionRequest()");
-
-
-    //state.install_id
-    //state.access_token
-    //state.access_token_expires 
 
     def installID = getHubUID()
     def identifier = "${loginMethod}:${userName}"
@@ -233,39 +229,30 @@ def sessionRequest(loginMethod, userName, password)
     def params = [ uri: uri, headers:headers, body: body]
     LogDebug("sessionRequest-params ${params}")
 
-    //bugbug: should be validating resoponse
-    //bugbug: should be setting expire
     try
     {
-        httpPostJson(params) { response -> 
-            
+        httpPostJson(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
-            def reHeaders = 
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            LogDebug("reHeaders: ${reHeaders}")
 
             state.access_token = response.getHeaders("x-august-access-token").value[0].toString()
             LogDebug("AccessToken: ${state.access_token}")
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
-        
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
-        LogError("connectToAugust failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
+        LogError("sessionRequest failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
-
 }
 
-def sendVerificationCodeRequest(loginMethod, userName) 
+def sendVerificationCodeRequest(loginMethod, userName)
 {
     LogDebug("sendVerificationCodeRequest()");
 
-    def uri =""
-
+    def uri = ""
     if (loginMethod == "email")
     {
         uri = global_apiURL + '/validation/email'
@@ -288,6 +275,8 @@ def sendVerificationCodeRequest(loginMethod, userName)
         "User-Agent":global_HeaderUserAgent,
         "x-august-access-token":state.access_token
     ]
+    // NOTE: "value" must be a bare string. Wrapping it in a list produces
+    // {"value":["..."]} which the API rejects: 'body.value must be one of [string]'.
     def body = [
         "value":userName
     ]
@@ -297,50 +286,42 @@ def sendVerificationCodeRequest(loginMethod, userName)
 
     try
     {
-        httpPostJson(params) { response -> 
-    
+        httpPostJson(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
             state.twoFAneeded = true;
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
-        
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("sendVerificationCodeRequest failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
-
 }
 
-def sendVerificationCodeResponse(loginMethod, userName, verifcationCode) 
+def sendVerificationCodeResponse(loginMethod, userName, verificationCode)
 {
     LogDebug("sendVerificationCodeResponse()");
 
-    def uri =""
+    def uri = ""
     def body = []
-
 
     if (loginMethod == "email")
     {
         uri = global_apiURL + '/validate/email'
         body = [
-            email:userName,
-            "code":verifcationCode
+            "email":userName,
+            "code":verificationCode
         ]
     }
     else if (loginMethod == "phone")
     {
         uri = global_apiURL + '/validate/phone'
         body = [
-            phone:userName,
-            "code":verifcationCode
+            "phone":userName,
+            "code":verificationCode
         ]
     }
     else
@@ -363,31 +344,24 @@ def sendVerificationCodeResponse(loginMethod, userName, verifcationCode)
 
     try
     {
-        httpPostJson(params) { response -> 
-    
+        httpPostJson(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
             state.access_token = response.getHeaders("x-august-access-token").value[0].toString()
             LogDebug("AccessToken: ${state.access_token}")
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
             state.twoFAneeded = false;
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
-        LogError("connectToAugust failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
+        LogError("sendVerificationCodeResponse failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
-
 }
 
-
-def refreshToken() 
+def refreshToken()
 {
     LogDebug("refreshToken()");
 
@@ -408,22 +382,16 @@ def refreshToken()
 
     try
     {
-        httpGet(params) { response -> 
-    
+        httpGet(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
             state.access_token = response.getHeaders("x-august-access-token").value[0].toString()
             LogDebug("AccessToken: ${state.access_token}")
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
-        
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("refreshToken failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
@@ -435,7 +403,7 @@ def refreshToken()
     LogInfo("Token Refreshed, next refresh in 24 hours.")
 }
 
-def discoverLocks() 
+def discoverLocks()
 {
     LogDebug("discoverLocks()");
 
@@ -451,29 +419,25 @@ def discoverLocks()
     ]
 
     def params = [ uri: uri, headers:headers]
-    LogDebug("getLocks-params ${params}")
+    LogDebug("discoverLocks-params ${params}")
 
-    def reJson =''
+    def reJson = ''
     try
     {
-        httpGet(params) { response -> 
-    
+        httpGet(params) { response ->
             def reCode = response.getStatus();
             reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
-        LogError("connectToAugust failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
+        LogError("discoverLocks failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
-    
-    reJson.each 
+
+    reJson.each
     {
         LogDebug("LockID: ${it.key}")
         LogDebug("LockName: ${it.value['LockName']}")
@@ -484,7 +448,10 @@ def discoverLocks()
         lockStatus = getLock(it.key)
         LogDebug("LockStatus: ${lockStatus.LockStatus.doorState}")
 
-        try 
+        // NOTE: the namespace below ('thecloudtaylor') must match the namespace of the
+        // installed lock DRIVERS. If you fork and re-namespace the drivers too, update
+        // these two strings to match your driver namespace.
+        try
         {
             if (lockStatus.doorState != "init")
             {
@@ -506,19 +473,18 @@ def discoverLocks()
                     [
                         name: "August Lock",
                         label: "${it.value['HouseName']} - ${it.value['LockName']}"
-                    ])   
+                    ])
             }
-        } 
-        catch (com.hubitat.app.exception.UnknownDeviceTypeException e) 
+        }
+        catch (com.hubitat.app.exception.UnknownDeviceTypeException e)
         {
-            "${e.message} - you need to install the appropriate driver."
-        } 
-        catch (IllegalArgumentException ignored) 
+            LogError("${e.message} - you need to install the appropriate driver.")
+        }
+        catch (IllegalArgumentException ignored)
         {
-            //Intentionally ignored.  Expected if device id already exists in HE.
+            //Intentionally ignored. Expected if device id already exists in HE.
         }
     }
-
 }
 
 def refreshLocks()
@@ -526,9 +492,9 @@ def refreshLocks()
     LogDebug("refreshLocks()");
 
     def children = getChildDevices()
-    children.each 
+    children.each
     {
-        if (it != null) 
+        if (it != null)
         {
             updateLockDeviceStatus(it);
         }
@@ -544,13 +510,11 @@ def refreshLocks()
     }
 }
 
-def getLock(deviceID) 
+def getLock(deviceID)
 {
     LogDebug("getLock(deviceID=${deviceID})");
 
-    //def uri = global_apiURL + "/locks/${deviceID}/status"
     def uri = global_apiURL + "/locks/${deviceID}"
-
 
     def headers = [
         "Accept-Version":global_HeaderAcceptVersion,
@@ -564,21 +528,17 @@ def getLock(deviceID)
     def params = [ uri: uri, headers:headers]
     LogDebug("getLock-params ${params}")
 
-    def reJson =''
+    def reJson = ''
     try
     {
-        httpGet(params) { response -> 
-    
+        httpGet(params) { response ->
             def reCode = response.getStatus();
             reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("getLock failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
@@ -587,13 +547,12 @@ def getLock(deviceID)
     return reJson;
 }
 
-def updateLockDeviceStatus(com.hubitat.app.DeviceWrapper device) 
+def updateLockDeviceStatus(com.hubitat.app.DeviceWrapper device)
 {
     LogDebug("updateLockDeviceStatus()");
 
     def deviceID = device.getDeviceNetworkId();
     def reJson = getLock(deviceID)
-
 
     def lockStatus = reJson.LockStatus.status
     LogDebug("updateLockDeviceStatus-status: ${lockStatus}")
@@ -620,7 +579,7 @@ def updateLockDeviceStatus(com.hubitat.app.DeviceWrapper device)
     }
 }
 
-def discoverKeypad(com.hubitat.app.DeviceWrapper device) 
+def discoverKeypad(com.hubitat.app.DeviceWrapper device)
 {
     LogDebug("discoverKeypad()");
 
@@ -635,12 +594,11 @@ def discoverKeypad(com.hubitat.app.DeviceWrapper device)
     updateLockDeviceStatus(device)
 }
 
-def lockDoor(com.hubitat.app.DeviceWrapper device) 
+def lockDoor(com.hubitat.app.DeviceWrapper device)
 {
     LogDebug("lockDoor()");
 
     def deviceID = device.getDeviceNetworkId();
-
     def uri = global_apiURL + "/remoteoperate/${deviceID}/lock"
 
     def headers = [
@@ -657,34 +615,27 @@ def lockDoor(com.hubitat.app.DeviceWrapper device)
 
     try
     {
-        httpPut(params) { response -> 
-    
+        httpPut(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
-        
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("lockDoor failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
     updateLockDeviceStatus(device)
-    LogInfo("Door Lock Request Compleated")
+    LogInfo("Door Lock Request Completed")
 }
 
-def unlockDoor(com.hubitat.app.DeviceWrapper device) 
+def unlockDoor(com.hubitat.app.DeviceWrapper device)
 {
     LogDebug("unlockDoor()");
 
     def deviceID = device.getDeviceNetworkId();
-
     def uri = global_apiURL + "/remoteoperate/${deviceID}/unlock"
 
     def headers = [
@@ -701,30 +652,23 @@ def unlockDoor(com.hubitat.app.DeviceWrapper device)
 
     try
     {
-        httpPut(params) { response -> 
-    
+        httpPut(params) { response ->
             def reCode = response.getStatus();
             def reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
-            //[installId:66b5b48f-ec95-46f1-ac65-04e5a491cce8, applicationId:, userId:f9a97f3d-1516-4092-99dc-bd2956a8a34f, vInstallId:false, vPassword:true, vEmail:false, vPhone:false, hasInstallId:true, hasPassword:true, hasEmail:true, hasPhone:true, isLockedOut:false, captcha:, email:[], phone:[], expiresAt:2021-03-29T01:24:49.273Z, temporaryAccountCreationPasswordLink:, iat:1606613089, exp:1616981089, LastName:Brown, FirstName:Taylor]
-        
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("unlockDoor failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
     }
     updateLockDeviceStatus(device)
-    LogInfo("Door Unlock Request Compleated")
+    LogInfo("Door Unlock Request Completed")
 }
 
-
-def getLockCodes(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.DeviceWrapper keypadDevice) 
+def getLockCodes(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.DeviceWrapper keypadDevice)
 {
     def lockDeviceID = lockDevice.getDeviceNetworkId();
 
@@ -744,21 +688,17 @@ def getLockCodes(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.Devic
     def params = [ uri: uri, headers:headers]
     LogDebug("getLockCodes-params ${params}")
 
-    def reJson =''
+    def reJson = ''
     try
     {
-        httpGet(params) { response -> 
-    
+        httpGet(params) { response ->
             def reCode = response.getStatus();
             reJson = response.getData();
             LogDebug("reCode: ${reCode}")
             LogDebug("reJson: ${reJson}")
-            response.getHeaders().each {
-                LogDebug("reHeader: ${it}")
-            }
         }
     }
-    catch (groovyx.net.http.HttpResponseException e) 
+    catch (groovyx.net.http.HttpResponseException e)
     {
         LogError("getLockCodes failed -- ${e.getLocalizedMessage()}: ${e.response.data}")
         return false;
@@ -774,8 +714,7 @@ def getLockCodes(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.Devic
     }
     lockCodesJson += '}'
 
-    // Pins are in clear text so hiding
-    //LogDebug("getLockCodes PinJson: ${lockCodesJson}")
+    // Pins are in clear text so not logged.
     sendEvent(keypadDevice, [name: 'lockCodes', value: encrypt(lockCodesJson)])
 }
 
@@ -785,38 +724,27 @@ def deleteCode(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.DeviceW
     def lockDeviceID = lockDevice.getDeviceNetworkId();
 
     LogDebug("deleteCode() deviceID=${lockDeviceID}; codePosition=${codePosition}")
-
     LogError("deleteCode Not Yet Supported")
-    // As the August API is not documented and I don't have a keypad I can't add this support.
-
-    // There does seem to be a delete API (see the unexplored list at https://medium.com/@nolanbrown/august-lock-rest-apis-the-basics-7ec7f31e7874)
-    // Without more exploration I am not sure if it' "DELETE /locks/{lockID}/pins" or more likly something 
-    // something similar to PUT /locks/{lockID}/users/{userID}/pin
+    // The August API is undocumented and this was never implemented upstream.
+    // See the unexplored list at https://medium.com/@nolanbrown/august-lock-rest-apis-the-basics-7ec7f31e7874
 }
 
 def setCode(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.DeviceWrapper keypadDevice, Map params)
 {
-    def pincode = params.pincode;  //might be encripted? if so run decript()
+    def pincode = params.pincode;
     def codePosition = params.codeposition;
     def name = params.name
-
     def lockDeviceID = lockDevice.getDeviceNetworkId();
 
-    LogDebug("setCode() deviceID=${lockDeviceID}; codePosition=${codePosition}; pincode=${pincode}; name=${name}")
-
-    LogError("deleteCode Not Yet Supported")
-    // As the August API is not documented and I don't have a keypad I can't add this support.
-
-    // I suspect you first need to match the user or create one and then the pin 
-    // (see the unexplored list at https://medium.com/@nolanbrown/august-lock-rest-apis-the-basics-7ec7f31e7874)
-    // PUT /locks/adduser/{lockID}/{otherUserId}/{type} AND THEN PUT /locks/{lockID}/users/{userID}/pin
+    LogDebug("setCode() deviceID=${lockDeviceID}; codePosition=${codePosition}; name=${name}")
+    LogError("setCode Not Yet Supported")
+    // The August API is undocumented and this was never implemented upstream.
+    // Likely PUT /locks/adduser/{lockID}/{otherUserId}/{type} then PUT /locks/{lockID}/users/{userID}/pin
 }
 
-
 def grandChildDeviceHandler(com.hubitat.app.DeviceWrapper lockDevice, com.hubitat.app.DeviceWrapper keypadDevice, method, Map params=null)
-{    
+{
     LogDebug("grandChildDeviceHandler(method=${method})");
-
 
     switch (method){
         case 'getLockCodes':
@@ -828,24 +756,23 @@ def grandChildDeviceHandler(com.hubitat.app.DeviceWrapper lockDevice, com.hubita
         case 'setCode':
             setCode(lockDevice, keypadDevice, params)
         break
-        defaultValue:
-        LogError("No method named: ${method}")
+        default:
+            LogError("No method named: ${method}")
     }
 }
 
-
-def getDiscoverButton() 
+def getDiscoverButton()
 {
-    if (state.access_token == null) 
+    if (state.access_token == null)
     {
-        section 
+        section
         {
-            paragraph "Device discovery button is hidden until authorization is completed."            
+            paragraph "Device discovery button is hidden until authorization is completed."
         }
-    } 
-    else 
+    }
+    else
     {
-        section 
+        section
         {
             input 'discoverDevices', 'button', title: 'Discover', submitOnChange: true
         }
@@ -869,7 +796,7 @@ def getDebugLink() {
             name       : 'debugHref',
             title      : 'Debug buttons',
             page       : 'debugPage',
-            description: 'Access debug buttons (force Token refresh, delete child devices , refresh devices)'
+            description: 'Access debug buttons (force Token refresh, delete child devices, refresh devices)'
         )
     }
 }
@@ -890,12 +817,11 @@ def listDiscoveredDevices() {
         paragraph links
     }
     section {
-        paragraph "Refresh interval (how often devices are automaticaly refreshed/polled):"
-
-        input name: "refreshIntervals", type: "enum", title: "Set the refresh interval.", options: [0:"off", 1:"1 minute", 2:"2 minutes", 5:"5 minutes",10:"10 minutes",15:"15 minutes",30:"30 minutes",55:"55 minutes"], required: true, defaultValue: "10", submitOnChange: true
+        paragraph "Refresh interval (how often devices are automatically refreshed/polled):"
+        input name: "refreshIntervals", type: "enum", title: "Set the refresh interval.", options: [0:"off", 1:"1 minute", 2:"2 minutes", 5:"5 minutes",10:"10 minutes",15:"15 minutes",30:"30 minutes",55:"55 minutes"], required: true, defaultValue: "5", submitOnChange: true
     }
-}   
-    
+}
+
 
 def appButtonHandler(btn) {
     switch (btn) {
@@ -921,9 +847,6 @@ def appButtonHandler(btn) {
     case 'initialize':
         initialize()
         break
-    /*case 'test':
-        test()
-        break */
     }
 }
 
@@ -935,7 +858,7 @@ def deleteDevices()
         if (it != null) {
             deleteChildDevice(it.getDeviceNetworkId())
         }
-    } 
+    }
 }
 
 def discoverDevices()
@@ -946,13 +869,8 @@ def discoverDevices()
 
     def children = getChildDevices()
     LogDebug("All child devices: ${children}")
-    children.each { 
+    children.each {
         discoverKeypad(it)
     }
     refreshLocks()
-}
-
-def test()
-{
-
 }

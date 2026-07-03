@@ -9,13 +9,14 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 12-8-2020 :  Initial 
+2026-07-02 : Forked by classic-dave (https://github.com/classic-dave). Logic unchanged from upstream; added importUrl.
 */
 
 import groovy.json.JsonSlurper
 import groovy.json.JsonOutput
 
 metadata {
-    definition (name: "August Keypad", namespace: "thecloudtaylor", author: "Taylor Brown") {
+    definition (name: "August Keypad", namespace: "thecloudtaylor", author: "Taylor Brown", importUrl: "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/drivers/august_keypad.groovy") {
         capability "Refresh"
         capability "LockCodes"
         attribute "Battery Level", "string"

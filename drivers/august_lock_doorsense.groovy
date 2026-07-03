@@ -11,13 +11,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 11-25-2020 :  Initial 
 11-28-2020 :  0.0.1 Alpha
 12-4-2020:    Refactor drivers
+2026-07-02 : Forked by classic-dave (https://github.com/classic-dave). Logic unchanged from upstream; added importUrl.
 */
 
 import groovy.json.JsonSlurper
 import groovy.json.JsonOutput
 
 metadata {
-    definition (name: "August Lock with DoorSense", namespace: "thecloudtaylor", author: "Taylor Brown") {
+    definition (name: "August Lock with DoorSense", namespace: "thecloudtaylor", author: "Taylor Brown", importUrl: "https://raw.githubusercontent.com/classic-dave/hubitat-augustlock/main/drivers/august_lock_doorsense.groovy") {
         capability "Lock"
         capability "Refresh"
         capability "ContactSensor"
